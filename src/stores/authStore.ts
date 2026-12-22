@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { api, getErrorMessage } from '@/lib/api';
 import { storage } from '@/lib/utils';
+import { socketService } from '@/services/socketService';
 import { User, AuthResponse, LoginInput, RegisterInput } from '@/types';
 
 interface AuthState {
@@ -32,6 +33,8 @@ export const useAuthStore = create<AuthState>()(
           const response = await api.post<{ data: AuthResponse }>('/auth/login', data);
           const { user, tokens } = response.data.data;
 
+          // A socket left over from a previous session carries that user's token
+          socketService.disconnect();
           storage.set('accessToken', tokens.accessToken);
           storage.set('refreshToken', tokens.refreshToken);
 
@@ -48,6 +51,7 @@ export const useAuthStore = create<AuthState>()(
           const response = await api.post<{ data: AuthResponse }>('/auth/register', data);
           const { user, tokens } = response.data.data;
 
+          socketService.disconnect();
           storage.set('accessToken', tokens.accessToken);
           storage.set('refreshToken', tokens.refreshToken);
 
@@ -59,6 +63,8 @@ export const useAuthStore = create<AuthState>()(
       },
 
       logout: () => {
+        // Close the realtime connection so the next user doesn't receive this user's events
+        socketService.disconnect();
         storage.remove('accessToken');
         storage.remove('refreshToken');
         set({ user: null, isAuthenticated: false, error: null });
