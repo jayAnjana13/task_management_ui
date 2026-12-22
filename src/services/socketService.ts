@@ -82,10 +82,8 @@ class SocketService {
     recipientId: string,
     content: string,
     replyToId?: string,
-    projectId?: string,
   ): void {
     this.socket?.emit("send-direct-message", {
-      projectId,
       recipientId,
       content,
       replyToId,
@@ -108,8 +106,8 @@ class SocketService {
   }
 
   // Start typing indicator in direct chat
-  startDirectTyping(recipientId: string, projectId?: string): void {
-    this.socket?.emit("typing-start", { projectId, recipientId });
+  startDirectTyping(recipientId: string): void {
+    this.socket?.emit("typing-start", { recipientId });
   }
 
   // Stop typing indicator
@@ -118,8 +116,8 @@ class SocketService {
   }
 
   // Stop typing indicator in direct chat
-  stopDirectTyping(recipientId: string, projectId?: string): void {
-    this.socket?.emit("typing-stop", { projectId, recipientId });
+  stopDirectTyping(recipientId: string): void {
+    this.socket?.emit("typing-stop", { recipientId });
   }
 
   // Get active users in a project

@@ -16,6 +16,7 @@ import {
 } from '@/components/ui';
 import { User, Lock, Bell, Palette, Shield, LogOut } from 'lucide-react';
 import { useRouter } from 'next/navigation';
+import type { User as UserType } from '@/types';
 
 export default function SettingsPage() {
   const router = useRouter();
@@ -96,21 +97,35 @@ export default function SettingsPage() {
 function ProfileSection({
   user,
 }: {
-  user: any;
+  user: UserType | null;
 }) {
   const [formData, setFormData] = useState({
-    name: user?.name || '',
-    email: user?.email || '',
+    firstName: user?.firstName || '',
+    lastName: user?.lastName || '',
   });
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [success, setSuccess] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const handleSave = async () => {
+    if (!user) return;
+
+    const firstName = formData.firstName.trim();
+    const lastName = formData.lastName.trim();
+    if (!firstName || !lastName) {
+      setError('First name and last name are required');
+      return;
+    }
+
     try {
       setIsSubmitting(true);
       setError(null);
-      const response = await api.put(`/users/${user.id}`, formData);
+      const response = await api.patch<{ data: UserType }>(`/users/${user.id}`, {
+        firstName,
+        lastName,
+      });
+      // Keep the persisted auth user in sync so the rest of the app shows the new name
+      useAuthStore.setState({ user: response.data.data });
       setSuccess('Profile updated successfully');
       setTimeout(() => setSuccess(null), 3000);
     } catch (err: any) {
@@ -143,7 +158,7 @@ function ProfileSection({
         {/* Avatar */}
         <div className="flex items-center gap-4">
           <div className="flex h-20 w-20 items-center justify-center rounded-full bg-primary-100 text-2xl font-semibold text-primary-700">
-            {user?.name?.charAt(0).toUpperCase() || 'U'}
+            {user?.firstName?.charAt(0).toUpperCase() || 'U'}
           </div>
           <div>
             <Button variant="outline" size="sm">
@@ -157,15 +172,20 @@ function ProfileSection({
 
         <div className="grid gap-4 sm:grid-cols-2">
           <Input
-            label="Full Name"
-            value={formData.name}
-            onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+            label="First Name"
+            value={formData.firstName}
+            onChange={(e) => setFormData({ ...formData, firstName: e.target.value })}
+          />
+          <Input
+            label="Last Name"
+            value={formData.lastName}
+            onChange={(e) => setFormData({ ...formData, lastName: e.target.value })}
           />
           <Input
             label="Email Address"
             type="email"
-            value={formData.email}
-            onChange={(e) => setFormData({ ...formData, email: e.target.value })}
+            value={user?.email || ''}
+            disabled
           />
         </div>
 
