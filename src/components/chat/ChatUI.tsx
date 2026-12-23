@@ -122,6 +122,7 @@ export function ChatUI({ projectId }: ChatUIProps) {
   const [editingMessage, setEditingMessage] = useState<Message | null>(null);
   const [typingUsers, setTypingUsers] = useState<string[]>([]);
   const [isConnected, setIsConnected] = useState(false);
+  const [socketError, setSocketError] = useState<string | null>(null);
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -177,11 +178,18 @@ export function ChatUI({ projectId }: ChatUIProps) {
       setTypingUsers(Object.values(typingUsersByIdRef.current));
     };
 
-    const handleConnect = () => setIsConnected(true);
+   const handleConnect = () => {
+      setIsConnected(true);
+      setSocketError(null);
+      socketService.joinProject(projectId);
+    };
     const handleDisconnect = () => setIsConnected(false);
+    const handleSocketError = (err: { message?: string }) =>
+      setSocketError(err?.message || 'Something went wrong with the chat connection');
 
     socketService.on('connect', handleConnect);
     socketService.on('disconnect', handleDisconnect);
+    socketService.on('socket-error', handleSocketError);
     socketService.on('initial-messages', handleInitialMessages);
     socketService.on('new-message', handleNewMessage);
     socketService.on('message-updated', handleMessageUpdated);
@@ -189,7 +197,9 @@ export function ChatUI({ projectId }: ChatUIProps) {
     socketService.on('user-typing', handleUserTyping);
     socketService.on('user-stopped-typing', handleUserStoppedTyping);
 
-    socketService.joinProject(projectId);
+    if (socket.connected) {
+      socketService.joinProject(projectId);
+    }
 
     return () => {
       if (typingTimeoutRef.current) {
@@ -200,6 +210,7 @@ export function ChatUI({ projectId }: ChatUIProps) {
       socketService.leaveProject(projectId);
       socketService.off('connect', handleConnect);
       socketService.off('disconnect', handleDisconnect);
+      socketService.off('socket-error', handleSocketError);
       socketService.off('initial-messages', handleInitialMessages);
       socketService.off('new-message', handleNewMessage);
       socketService.off('message-updated', handleMessageUpdated);
@@ -310,6 +321,19 @@ export function ChatUI({ projectId }: ChatUIProps) {
         )}
         <div ref={messagesEndRef} />
       </div>
+
+      {socketError && (
+        <div className="flex items-center justify-between border-t border-red-200 bg-red-50 px-4 py-2 text-sm text-red-700">
+          <span>{socketError}</span>
+          <button
+            onClick={() => setSocketError(null)}
+            className="rounded p-1 hover:bg-red-100"
+            title="Dismiss"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
 
       {typingUsers.length > 0 && (
         <div className="px-4 py-1 text-xs text-slate-500">
