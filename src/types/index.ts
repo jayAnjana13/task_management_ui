@@ -161,7 +161,7 @@ export interface TaskStats {
 export interface Message {
   id: string;
   content: string;
-  projectId: string;
+  projectId?: string;
   userId: string;
   recipientId?: string;
   user?: {

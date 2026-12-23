@@ -9,18 +9,20 @@ class SocketService {
 
   // Connect to WebSocket server
   connect(): Socket {
-    if (this.socket?.connected) {
+    if (this.socket) {
+      if (!this.socket.active) {
+        this.socket.connect();
+      }
       return this.socket;
     }
 
-    const token = storage.get("accessToken");
-
     this.socket = io(WS_URL, {
-      auth: { token },
+      // Evaluated on every connection attempt, so reconnects use the current token
+      auth: (callback) => callback({ token: storage.get("accessToken") }),
       transports: ["websocket", "polling"],
       reconnection: true,
-      reconnectionAttempts: 5,
       reconnectionDelay: 1000,
+      reconnectionDelayMax: 10000,
     });
 
     this.socket.on("connect", () => {

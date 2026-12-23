@@ -15,7 +15,7 @@ interface AuthState {
   login: (data: LoginInput) => Promise<void>;
   register: (data: RegisterInput) => Promise<void>;
   logout: () => void;
-  refreshUser: () => Promise<void>;
+  refreshUser: () => Promise<boolean>;
   clearError: () => void;
 }
 
@@ -74,8 +74,10 @@ export const useAuthStore = create<AuthState>()(
         try {
           const response = await api.get<{ data: User }>('/auth/me');
           set({ user: response.data.data, isAuthenticated: true });
+          return true;
         } catch (error) {
-          set({ user: null, isAuthenticated: false });
+          get().logout();
+          return false;
         }
       },
 

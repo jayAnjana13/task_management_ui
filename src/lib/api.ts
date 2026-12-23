@@ -28,6 +28,45 @@ api.interceptors.request.use(
   (error) => Promise.reject(error),
 );
 
+// Auth endpoints report bad credentials with 401; that is not an expired session
+const AUTH_ENDPOINTS = ["/auth/login", "/auth/register", "/auth/refresh-token"];
+const PUBLIC_PATHS = ["/login", "/register"];
+
+let refreshPromise: Promise<string> | null = null;
+
+// Concurrent 401s share one refresh request
+function refreshAccessToken(refreshToken: string): Promise<string> {
+  if (!refreshPromise) {
+    refreshPromise = axios
+      .post(`${API_URL}/auth/refresh-token`, { refreshToken })
+      .then((response) => {
+        const { accessToken, refreshToken: newRefreshToken } =
+          response.data.data;
+        storage.set("accessToken", accessToken);
+        storage.set("refreshToken", newRefreshToken);
+        return accessToken as string;
+      })
+      .finally(() => {
+        refreshPromise = null;
+      });
+  }
+  return refreshPromise;
+}
+
+// Clears every trace of the session
+function endSession(): void {
+  storage.remove("accessToken");
+  storage.remove("refreshToken");
+  storage.remove("auth-storage");
+
+  if (
+    typeof window !== "undefined" &&
+    !PUBLIC_PATHS.includes(window.location.pathname)
+  ) {
+    window.location.href = "/login";
+  }
+}
+
 // Response interceptor for error handling and token refresh
 api.interceptors.response.use(
   (response) => response,
@@ -36,36 +75,38 @@ api.interceptors.response.use(
       _retry?: boolean;
     };
 
+    const isAuthEndpoint = AUTH_ENDPOINTS.some((endpoint) =>
+      originalRequest?.url?.includes(endpoint),
+    );
+
     // Handle 401 errors (token expired)
-    if (error.response?.status === 401 && !originalRequest._retry) {
+    if (
+      error.response?.status === 401 &&
+      originalRequest &&
+      !originalRequest._retry &&
+      !isAuthEndpoint
+    ) {
       originalRequest._retry = true;
 
+      const refreshToken = storage.get("refreshToken");
+      if (!refreshToken) {
+        endSession();
+        return Promise.reject(error);
+      }
+
+      let accessToken: string;
       try {
-        const refreshToken = storage.get("refreshToken");
-        if (refreshToken) {
-          const response = await axios.post(`${API_URL}/auth/refresh-token`, {
-            refreshToken,
-          });
-
-          const { accessToken, refreshToken: newRefreshToken } =
-            response.data.data;
-          storage.set("accessToken", accessToken);
-          storage.set("refreshToken", newRefreshToken);
-
-          if (originalRequest.headers) {
-            originalRequest.headers.Authorization = `Bearer ${accessToken}`;
-          }
-
-          return api(originalRequest);
-        }
+        accessToken = await refreshAccessToken(refreshToken);
       } catch (refreshError) {
-        // Refresh failed, clear tokens and redirect to login
-        storage.remove("accessToken");
-        storage.remove("refreshToken");
-        storage.remove("user");
-        window.location.href = "/login";
+        endSession();
         return Promise.reject(refreshError);
       }
+
+      // A failure of the retried request is not a session failure
+      if (originalRequest.headers) {
+        originalRequest.headers.Authorization = `Bearer ${accessToken}`;
+      }
+      return api(originalRequest);
     }
 
     return Promise.reject(error);

@@ -13,24 +13,31 @@ interface AuthGuardProps {
 export function AuthGuard({ children }: AuthGuardProps) {
   const router = useRouter();
   const pathname = usePathname();
-  const { isAuthenticated, isLoading, refreshUser, user } = useAuthStore();
+  const { isAuthenticated, isLoading, refreshUser, logout, user } = useAuthStore();
 
   useEffect(() => {
     const token = storage.get('accessToken');
     
     if (token && !user) {
-      refreshUser();
-    } else if (!token && !isPublicRoute(pathname)) {
-      router.push('/login');
+      refreshUser().then((ok) => {
+        if (!ok && !isPublicRoute(pathname)) {
+          router.push('/login');
+        }
+      });
+    } else if (!token) {
+      if (isAuthenticated) {
+        logout();
+      }
+      if (!isPublicRoute(pathname)) {
+        router.push('/login');
+      }
     }
-  }, [pathname, refreshUser, router, user]);
+  }, [pathname, refreshUser, router, user, isAuthenticated, logout]);
 
   if (isLoading) {
     return <LoadingOverlay message="Checking authentication..." />;
   }
 
-  const publicRoutes = ['/login', '/register', '/forgot-password'];
-  
   if (!isAuthenticated && !isPublicRoute(pathname)) {
     return <LoadingOverlay message="Redirecting..." />;
   }
