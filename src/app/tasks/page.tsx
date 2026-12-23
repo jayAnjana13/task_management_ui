@@ -4,7 +4,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { DashboardLayout } from '@/components/layout';
 import { taskService } from '@/services/taskService';
 import { projectService } from '@/services/projectService';
-import { Task, Project, ProjectMember, CreateTaskInput, TaskStatus, TaskPriority } from '@/types';
+import { Task, Project, TaskStatus } from '@/types';
 import { useDebouncedValue } from '@/hooks';
 import { TaskForm } from '@/components/tasks';
 import {
@@ -65,7 +65,6 @@ const SORT_OPTIONS = [
 export default function TasksPage() {
   const [tasks, setTasks] = useState<Task[]>([]);
   const [projects, setProjects] = useState<Project[]>([]);
-  const [projectMembers, setProjectMembers] = useState<ProjectMember[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [page, setPage] = useState(1);
   const [pagination, setPagination] = useState({
@@ -104,23 +103,6 @@ export default function TasksPage() {
     };
     fetchProjects();
   }, []);
-
-  // Fetch project members when project filter changes
-  useEffect(() => {
-    const fetchProjectMembers = async () => {
-      if (projectFilter) {
-        try {
-          const members = await projectService.getProjectMembers(projectFilter);
-          setProjectMembers(members);
-        } catch (err) {
-          console.error('Failed to fetch project members:', err);
-        }
-      } else {
-        setProjectMembers([]);
-      }
-    };
-    fetchProjectMembers();
-  }, [projectFilter]);
 
   // Fetch tasks
   const fetchTasks = useCallback(async () => {
@@ -385,8 +367,8 @@ export default function TasksPage() {
         }}
         onSuccess={handleTaskSuccess}
         task={editingTask || undefined}
-        projectId={projectFilter || (projects[0]?.id ?? '')}
-        members={projectMembers}
+        projects={projects}
+        defaultProjectId={projectFilter || undefined}
       />
     </DashboardLayout>
   );
