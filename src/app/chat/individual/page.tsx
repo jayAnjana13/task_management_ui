@@ -13,9 +13,9 @@ import { DashboardLayout } from "@/components/layout";
 import { projectService } from "@/services/projectService";
 import { socketService } from "@/services/socketService";
 import { useAuthStore } from "@/stores/authStore";
-import { api } from "@/lib/api";
+import { api, getErrorMessage } from "@/lib/api";
 import { cn, formatRelativeTime, getFullName } from "@/lib/utils";
-import { Message, Project, User } from "@/types";
+import { Message, Project } from "@/types";
 import {
   Card,
   CardContent,
@@ -155,7 +155,7 @@ interface ChatMember {
   firstName: string;
   lastName: string;
   email: string;
-  avatarUrl?: string;
+  avatarUrl?: string | null;
   role?: string;
 }
 
@@ -169,11 +169,12 @@ function DirectChatPanel() {
   const [editingMessage, setEditingMessage] = useState<Message | null>(null);
   const [typingUsers, setTypingUsers] = useState<string[]>([]);
   const [isConnected, setIsConnected] = useState(false);
+  const [isSending, setIsSending] = useState(false);
+  const [isLoadingMembers, setIsLoadingMembers] = useState(true);
+  const [membersError, setMembersError] = useState<string | null>(null);
+  const [sendError, setSendError] = useState<string | null>(null);
 
   const [searchQuery, setSearchQuery] = useState("");
-  const [searchResults, setSearchResults] = useState<User[]>([]);
-  const [isSearching, setIsSearching] = useState(false);
-  const [showSearchResults, setShowSearchResults] = useState(false);
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -183,6 +184,10 @@ function DirectChatPanel() {
 
   const selectedMember =
     members.find((member) => member.id === selectedMemberId) || null;
+  const search = searchQuery.trim().toLowerCase();
+  const filteredMembers = members.filter((member) =>
+    `${member.firstName} ${member.lastName} ${member.email}`.toLowerCase().includes(search),
+  );
 
   const isDirectChatMessage = useCallback(
     (message: Message, memberId: string | null) => {
@@ -219,90 +224,34 @@ function DirectChatPanel() {
     [scrollToBottom],
   );
 
-  // Fetch all users for direct chat
   useEffect(() => {
+    let active = true;
     const fetchUsers = async () => {
       try {
-        const response =
-          await api.get<PaginatedApiResponse<User>>("/users?limit=200");
-        const allUsers = (response.data.data || []).filter(
-          (entry) => entry.id !== user?.id,
-        );
-        const chatMembers: ChatMember[] = allUsers.map((entry) => ({
-          id: entry.id,
-          firstName: entry.firstName,
-          lastName: entry.lastName,
-          email: entry.email,
-          avatarUrl: entry.avatarUrl,
-        }));
+        const response = await api.get<{ data: ChatMember[] }>("/chat/direct/members");
+        if (!active) return;
+        const chatMembers = response.data.data;
+        setMembersError(null);
         setMembers(chatMembers);
         setSelectedMemberId(
-          (previous) => previous || chatMembers[0]?.id || null,
+          (previous) => chatMembers.some((member) => member.id === previous)
+            ? previous
+            : chatMembers[0]?.id || null,
         );
       } catch (error) {
-        console.error("Failed to load users:", error);
+        if (!active) return;
+        console.error("Failed to load chat members:", error);
+        setMembersError(getErrorMessage(error));
         setMembers([]);
         setSelectedMemberId(null);
-      }
-    };
-
-    fetchUsers();
-  }, [user?.id]);
-
-  // Search for users in database
-  const handleSearch = useCallback(
-    async (query: string) => {
-      setSearchQuery(query);
-
-      if (!query.trim()) {
-        setSearchResults([]);
-        setShowSearchResults(false);
-        return;
-      }
-
-      try {
-        setIsSearching(true);
-        const response = await api.get<PaginatedApiResponse<User>>(
-          `/users?search=${encodeURIComponent(query)}&limit=20`,
-        );
-
-        const filtered = (response.data.data || []).filter(
-          (u) => u.id !== user?.id,
-        );
-        setSearchResults(filtered);
-        setShowSearchResults(true);
-      } catch (error) {
-        console.error("Failed to search users:", error);
-        setSearchResults([]);
       } finally {
-        setIsSearching(false);
+        if (active) setIsLoadingMembers(false);
       }
-    },
-    [user?.id, members],
-  );
-
-  // Select user from search results
-  const handleSelectUserFromSearch = useCallback((searchUser: User) => {
-    // Add to members list
-    const newMember: ChatMember = {
-      id: searchUser.id,
-      firstName: searchUser.firstName,
-      lastName: searchUser.lastName,
-      email: searchUser.email,
-      avatarUrl: searchUser.avatarUrl,
     };
 
-    setMembers((prev) => {
-      const exists = prev.find((m) => m.id === searchUser.id);
-      if (exists) return prev;
-      return [...prev, newMember];
-    });
-
-    setSelectedMemberId(searchUser.id);
-    setSearchQuery("");
-    setSearchResults([]);
-    setShowSearchResults(false);
-  }, []);
+    if (user?.id) fetchUsers();
+    return () => { active = false; };
+  }, [user?.id]);
 
   useEffect(() => {
     selectedMemberIdRef.current = selectedMemberId;
@@ -318,29 +267,6 @@ function DirectChatPanel() {
       }
 
       setMessages((prev) => [...prev, message]);
-
-      // Add user to members list if new message from them
-      const otherUserId =
-        message.userId === user?.id ? message.recipientId : message.userId;
-      const otherUser =
-        message.userId === user?.id ? message.recipient : message.user;
-
-      if (otherUserId && otherUser) {
-        setMembers((prev) => {
-          const exists = prev.find((m) => m.id === otherUserId);
-          if (exists) return prev;
-          return [
-            ...prev,
-            {
-              id: otherUserId,
-              firstName: otherUser.firstName,
-              lastName: otherUser.lastName,
-              email: otherUser.email,
-              avatarUrl: otherUser.avatarUrl,
-            },
-          ];
-        });
-      }
 
       scrollToBottom();
     };
@@ -416,6 +342,7 @@ function DirectChatPanel() {
     setReplyTo(null);
     setEditingMessage(null);
     setInputValue("");
+    setSendError(null);
     typingUsersByIdRef.current = {};
     setTypingUsers([]);
 
@@ -442,21 +369,35 @@ function DirectChatPanel() {
     }, 2000);
   }, [selectedMemberId]);
 
-  const handleSend = useCallback(() => {
+  const handleSend = useCallback(async () => {
     const content = inputValue.trim();
-    if (!content || !selectedMemberId) return;
+    if (!content || !selectedMemberId || isSending) return;
 
     if (editingMessage) {
       socketService.editMessage(editingMessage.id, content);
       setEditingMessage(null);
-    } else {
-      socketService.sendDirectMessage(selectedMemberId, content, replyTo?.id);
-      setReplyTo(null);
+      setInputValue("");
+      inputRef.current?.focus();
+      return;
     }
 
-    setInputValue("");
-    inputRef.current?.focus();
-  }, [inputValue, editingMessage, selectedMemberId, replyTo?.id]);
+    setIsSending(true);
+    setSendError(null);
+    try {
+      await socketService.sendDirectMessage(selectedMemberId, content, replyTo?.id);
+      if (selectedMemberIdRef.current === selectedMemberId) {
+        setReplyTo(null);
+        setInputValue("");
+        inputRef.current?.focus();
+      }
+    } catch (error) {
+      if (selectedMemberIdRef.current === selectedMemberId) {
+        setSendError(getErrorMessage(error));
+      }
+    } finally {
+      setIsSending(false);
+    }
+  }, [inputValue, editingMessage, selectedMemberId, replyTo?.id, isSending]);
 
   const handleKeyPress = useCallback(
     (e: KeyboardEvent) => {
@@ -511,53 +452,22 @@ function DirectChatPanel() {
             <Input
               placeholder="Search for user..."
               value={searchQuery}
-              onChange={(e) => handleSearch(e.target.value)}
+              onChange={(e) => setSearchQuery(e.target.value)}
               className="pl-9"
             />
           </div>
         </div>
 
-        {/* Search results dropdown */}
-        {showSearchResults && (
-          <div className="bg-white border-b border-slate-200 max-h-48 overflow-y-auto">
-            {isSearching ? (
-              <div className="flex items-center justify-center py-4">
-                <LoadingSpinner />
-              </div>
-            ) : searchResults.length > 0 ? (
-              searchResults.map((searchUser) => (
-                <button
-                  key={searchUser.id}
-                  onClick={() => handleSelectUserFromSearch(searchUser)}
-                  className="w-full flex items-center gap-2 px-3 py-2 text-left hover:bg-slate-50 border-b border-slate-100 last:border-0"
-                >
-                  <Avatar
-                    firstName={searchUser.firstName}
-                    lastName={searchUser.lastName}
-                    src={searchUser.avatarUrl}
-                    size="sm"
-                  />
-                  <div className="flex-1 min-w-0">
-                    <p className="text-sm font-medium text-slate-900">
-                      {getFullName(searchUser.firstName, searchUser.lastName)}
-                    </p>
-                    <p className="text-xs text-slate-500 truncate">
-                      {searchUser.email}
-                    </p>
-                  </div>
-                </button>
-              ))
-            ) : (
-              <div className="px-3 py-4 text-center text-sm text-slate-500">
-                No users found
-              </div>
-            )}
-          </div>
-        )}
-
         {/* Members list */}
         <div className="flex-1 space-y-1 overflow-y-auto p-2">
-          {members.map((member) => {
+          {membersError && <Alert variant="error">{membersError}</Alert>}
+          {isLoadingMembers && <LoadingSpinner />}
+          {!isLoadingMembers && !membersError && filteredMembers.length === 0 && (
+            <p className="p-3 text-sm text-slate-500">
+              {search ? "No matching members found." : "No members share a project with you."}
+            </p>
+          )}
+          {filteredMembers.map((member) => {
             const isSelected = selectedMemberId === member.id;
 
             return (
@@ -575,7 +485,7 @@ function DirectChatPanel() {
                   <Avatar
                     firstName={member.firstName}
                     lastName={member.lastName}
-                    src={member.avatarUrl}
+                    src={member.avatarUrl || undefined}
                     size="sm"
                   />
                   <div className="min-w-0">
@@ -615,7 +525,9 @@ function DirectChatPanel() {
           {messages.length === 0 ? (
             <div className="flex h-full items-center justify-center">
               <p className="text-slate-500">
-                No messages yet. Start your direct conversation!
+                {selectedMember
+                  ? "No messages yet. Start your direct conversation!"
+                  : "Select a project member to start a conversation."}
               </p>
             </div>
           ) : (
@@ -675,6 +587,11 @@ function DirectChatPanel() {
         )}
 
         <div className="border-t border-slate-200 p-4">
+          {sendError && (
+            <Alert variant="error" className="mb-3" onClose={() => setSendError(null)}>
+              {sendError}
+            </Alert>
+          )}
           <div className="flex gap-2">
             <Input
               ref={inputRef}
@@ -686,10 +603,11 @@ function DirectChatPanel() {
               onKeyPress={handleKeyPress}
               placeholder="Type a direct message..."
               className="flex-1"
+              disabled={!selectedMemberId || isSending}
             />
             <Button
               onClick={handleSend}
-              disabled={!inputValue.trim() || !selectedMemberId}
+              disabled={!inputValue.trim() || !selectedMemberId || isSending}
             >
               <Send className="h-4 w-4" />
             </Button>
