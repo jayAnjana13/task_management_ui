@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useCallback, useMemo } from 'react';
+import React, { useState, useCallback, useMemo, useEffect } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
@@ -19,6 +19,30 @@ const taskSchema = z.object({
 });
 
 type TaskFormData = z.infer<typeof taskSchema>;
+
+function getFormValues(task?: Task): TaskFormData {
+  if (!task) {
+    return {
+      title: '',
+      description: '',
+      status: 'todo',
+      priority: 'medium',
+      dueDate: '',
+      estimatedHours: '',
+      assigneeId: '',
+    };
+  }
+
+  return {
+    title: task.title,
+    description: task.description || '',
+    status: task.status,
+    priority: task.priority,
+    dueDate: task.dueDate ? task.dueDate.split('T')[0] : '',
+    estimatedHours: task.estimatedHours?.toString() || '',
+    assigneeId: task.assigneeId || '',
+  };
+}
 
 interface TaskFormProps {
   isOpen: boolean;
@@ -59,21 +83,14 @@ export function TaskForm({
     formState: { errors },
   } = useForm<TaskFormData>({
     resolver: zodResolver(taskSchema),
-    defaultValues: task
-      ? {
-          title: task.title,
-          description: task.description || '',
-          status: task.status,
-          priority: task.priority,
-          dueDate: task.dueDate ? task.dueDate.split('T')[0] : '',
-          estimatedHours: task.estimatedHours?.toString() || '',
-          assigneeId: task.assigneeId || '',
-        }
-      : {
-          status: 'todo',
-          priority: 'medium',
-        },
+    defaultValues: getFormValues(task),
   });
+
+  useEffect(() => {
+    if (isOpen) {
+      reset(getFormValues(task));
+    }
+  }, [isOpen, task, reset]);
 
   const statusOptions = useMemo(
     () => [
@@ -127,7 +144,7 @@ export function TaskForm({
             priority: data.priority as TaskPriority,
             dueDate: data.dueDate ? new Date(data.dueDate).toISOString() : null,
             estimatedHours: data.estimatedHours ? parseFloat(data.estimatedHours) : null,
-            assigneeId: data.assigneeId || null,
+            assigneeId: members.length > 0 ? data.assigneeId || null : undefined,
           };
           result = await taskService.updateTask(task.id, updateData);
         } else {
@@ -153,7 +170,7 @@ export function TaskForm({
         setIsSubmitting(false);
       }
     },
-    [isEditing, task, projectId, onSuccess, reset, onClose]
+    [isEditing, task, projectId, members.length, onSuccess, reset, onClose]
   );
 
   const handleClose = useCallback(() => {
