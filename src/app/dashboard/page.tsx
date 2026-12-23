@@ -41,23 +41,25 @@ export default function DashboardPage() {
     try {
       setIsLoading(true);
       
-      // Fetch projects
-      const projectsResponse = await projectService.getProjects({ limit: 5 });
-      setProjects(projectsResponse.data);
+      const [projectsResponse, tasksResponse, allTasksResponse, doneTasksResponse] =
+        await Promise.all([
+          projectService.getProjects({ limit: 5 }),
+          taskService.getTasks({ limit: 5, sortBy: 'updated_at' }),
+          taskService.getTasks({ limit: 1 }),
+          taskService.getTasks({ limit: 1, status: 'done' }),
+        ]);
 
-      // Fetch recent tasks
-      const tasksResponse = await taskService.getTasks({ limit: 5, sortBy: 'updated_at' });
+      setProjects(projectsResponse.data);
       setRecentTasks(tasksResponse.data);
 
-      // Calculate stats
-      const allTasksResponse = await taskService.getTasks({ limit: 1000 });
-      const allTasks = allTasksResponse.data;
-      
+      const totalTasks = allTasksResponse.pagination.total;
+      const completedTasks = doneTasksResponse.pagination.total;
+
       setStats({
         totalProjects: projectsResponse.pagination.total,
-        totalTasks: allTasks.length,
-        completedTasks: allTasks.filter((t: any) => t.status === 'done').length,
-        pendingTasks: allTasks.filter((t: any) => t.status !== 'done').length,
+        totalTasks,
+        completedTasks,
+        pendingTasks: totalTasks - completedTasks,
       });
     } catch (error) {
       console.error('Failed to fetch dashboard data:', error);
