@@ -82,11 +82,26 @@ class SocketService {
     recipientId: string,
     content: string,
     replyToId?: string,
-  ): void {
-    this.socket?.emit("send-direct-message", {
-      recipientId,
-      content,
-      replyToId,
+  ): Promise<void> {
+    const socket = this.socket;
+    if (!socket?.connected) {
+      return Promise.reject(new Error("Chat is disconnected. Please reconnect before sending."));
+    }
+
+    return new Promise((resolve, reject) => {
+      socket.timeout(10000).emit(
+        "send-direct-message",
+        { recipientId, content, replyToId },
+        (error: Error | null, result?: { success: boolean; message?: string }) => {
+          if (error || !result) {
+            reject(new Error("Could not confirm delivery. Check the conversation before retrying."));
+          } else if (!result.success) {
+            reject(new Error(result.message || "Failed to send direct message."));
+          } else {
+            resolve();
+          }
+        },
+      );
     });
   }
 
